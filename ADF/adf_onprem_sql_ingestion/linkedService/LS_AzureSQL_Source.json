@@ -1,0 +1,13 @@
+{
+  "name": "LS_AzureSQL_Source",
+  "properties": {
+    "type": "AzureSqlDatabase",
+    "typeProperties": {
+      "server": "sql-server-db-framework.database.windows.net",
+      "database": "sql-db-framework",
+      "encrypt": "mandatory",
+      "trustServerCertificate": false,
+      "authenticationType": "SystemAssignedManagedIdentity"
+    }
+  }
+}

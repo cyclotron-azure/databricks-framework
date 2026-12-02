@@ -1,152 +1,75 @@
-# ADF On-Prem SQL Server -> ADLS Gen2 Configuration-Driven Ingestion
+# ADF: Azure SQL Database to ADLS Gen2 full load
 
-## Simple full-load implementation
+`PL_Master_Full_Load` reads active FULL configurations using
+`dbo.usp_ETL_GetActiveTables`. It calls `PL_Copy_SqlTable_To_ADLS` for each
+table. The child writes Parquet and logs success or failure using
+`dbo.usp_ETL_LogCopyResult`.
 
-Start with `pipelines/PL_Master_Full_Load.json`. It uses the existing metadata
-table and datasets; no watermark or stored procedure is needed for this pipeline.
+## Full-load resources
 
-```text
-Lookup_Config (active FULL rows in dbo.ETL_Config)
-  -> ForEach_Table (one table at a time)
-         -> Copy_Table_To_ADLS (SQL Server table -> Parquet)
-```
+| Resource | Purpose |
+|---|---|
+| `LS_AzureSQL_Source` | Azure SQL source connection |
+| `LS_AzureSQL_Metadata` | Azure SQL metadata and audit connection |
+| `LS_AzureADLS_FullLoad` | ADLS Gen2 destination connection |
+| `DS_AzureSQL_Source` | Parameterized Azure SQL source table |
+| `DS_AzureSQL_Metadata` | Azure SQL metadata dataset |
+| `DS_AzureADLS_FullLoad` | Parameterized Parquet destination |
+| `PL_Master_Full_Load` | Metadata lookup and per-table orchestration |
+| `PL_Copy_SqlTable_To_ADLS` | Table copy and audit |
 
-### Setup and first run
+The legacy on-prem resources and draft incremental pipeline remain separate and
+are not used by the full-load flow.
 
-1. In ADF Manage -> Integration runtimes, create `SelfHostedIR` and install it
-    on a Windows machine that can reach your SQL Server and ADLS endpoints.
-    Install a supported 64-bit Java runtime on the same machine for Parquet
-    serialization. Ensure SelfHostedIR can discover Java (for OpenJDK, configure
-    `JAVA_HOME`) and restart the integration runtime service before the first run.
-2. Configure the placeholders in `linkedservices/linkedService_AzureKeyVault.json`,
-    `linkedService_OnPremSQL.json`, and `linkedService_ADLS.json`. Store
-    `onprem-sql-password` and `adls-account-key` in Key Vault. Give the factory's
-    managed identity permission to read those secrets. Use managed identity for
-    ADLS instead of an account key when your environment supports it.
-3. Create the linked services in ADF with the names `LS_AzureKeyVault`,
-    `LS_OnPremSQL`, and `LS_ADLSGen2`. Test the SQL and storage connections.
-    These JSON files are templates, not a complete ARM deployment package.
-4. Run `sql/01_create_control_tables.sql` once in the SQL database configured
-    by `LS_OnPremSQL`. The simple pipeline uses only `dbo.ETL_Config`.
-5. Add one metadata row using the example below. Replace `Customers` with an
-    existing table and create the `raw` container in ADLS. The SQL login needs
-    SELECT permission on the metadata table and configured source tables.
-6. In ADF Author, create the SQL table datasets `DS_ETL_Config` and
-    `DS_SQLServer_Source`, and the Parquet dataset `DS_ADLS_Raw`. Use the
-    corresponding JSON templates in the `datasets` folder for their parameters
-    and dynamic paths.
-7. Create a pipeline named `PL_Master_Full_Load`, open its Code view and use
-    the contents of `pipelines/PL_Master_Full_Load.json`.
-    Validate All, then Debug. Verify Copy activity row counts and the ADLS file
-    before publishing and adding a schedule trigger.
+## Connection assumptions to confirm
 
-```sql
-INSERT INTO dbo.ETL_Config
-(
-     SourceSystem, SourceSchema, SourceTable,
-     TargetContainer, TargetFolder, LoadType, WatermarkColumn
-)
-VALUES
-('OnPremSQL', 'dbo', 'Customers',
- 'raw', 'sqlserver/customers', 'FULL', NULL);
-```
+Both SQL linked services target `sql-server-db-framework.database.windows.net`,
+database `sql-db-framework`. The destination is
+`adlscyclotroninsights.dfs.core.windows.net`. The templates assume the
+`dfcyclotroninsights` system-assigned managed identity for both SQL and ADLS.
+They omit `connectVia`, selecting the default Azure integration runtime. They do
+not include passwords, storage keys or Key Vault references.
 
-Add another row for each additional source table. Do not insert duplicate rows
-for the same destination. Set `IsActive = 0` to stop copying a table.
-If using `sql/02_sample_configuration.sql` instead, it must be run once and its
-source tables must exist: Customers and Products are full loads; Orders is
-incremental and is deliberately skipped by this simple pipeline.
+Confirm the existing factory's linked-service names, authentication methods,
+identity, integration runtime, and network route before using these templates.
+The default Azure IR works only when it can reach both services. Private
+endpoints may require the existing managed virtual network IR and managed private
+endpoints, or an appropriately connected self-hosted IR. Do not change firewall
+settings without the network owner's approval.
 
-Example output:
+The chosen identity needs SELECT on the configured source table and EXECUTE on
+both metadata procedures; ownership chaining or appropriate underlying table
+permissions must permit those procedures to read `ETL_Config` and write
+`ETL_Audit`. It also needs ADLS write access through RBAC and, where applicable,
+ACLs. Confirm that the metadata tables and procedures already exist. Do not run
+SQL setup or grant scripts against the live database as part of this test.
+
+## Output and audit
+
+Each child pipeline run uses its own run ID in the output path:
 
 ```text
-raw/sqlserver/customers/run_id=<ADF-run-id>/Customers.parquet
+raw/azuresql_test/pipelinetest/load_date=<UTC date>/run_id=<child run id>/PipelineTest.parquet
 ```
 
-Each run is a complete snapshot in a separate folder, not an incremental merge.
-Read a single successful run's folder downstream, not every historical folder,
-to avoid duplicate rows. A failed run may leave partial output; do not consume
-its folder. Retries reuse the same destination file within the run.
-Pipeline concurrency is one and tables are copied sequentially for simplicity.
-This version does not capture deletes incrementally, maintain watermarks, or
-write audit records. ADF Monitor provides execution status and copy counts.
+The audit `RunID` is the child run ID and `MasterRunID` is passed from the master
+pipeline. Standalone runs default `MasterRunID` to `manual`; their output is still
+isolated by the child run ID. Retries within the same child run use the same path.
+Do not consume failed or partial output. Select a successful audit record and
+its `TargetPath` rather than reading all snapshot folders together.
 
-## Architecture
+The master defaults to `ConfigID = 0`, which processes all active FULL rows.
+Use `ConfigID = 1` for the targeted test in `docs/TEST_RUNBOOK.md`.
 
-On-prem SQL Server
-    |
-    v
-Self-hosted Integration Runtime
-    |
-    v
-Azure Data Factory
-    |
-    +--> Lookup ETL_Config
-    |
-    +--> ForEach table
-           |
-           +--> Lookup watermark
-           +--> Get current watermark
-           +--> Copy SQL Server -> ADLS Raw
-           +--> Update watermark only after successful copy
-    |
-    v
-ADLS Gen2 Raw
-    |
-    v
-Databricks Bronze / Silver / Gold
+## Local checks
 
-## Required ADF resources
+From the repository root:
 
-Linked Services:
-- LS_OnPremSQL
-- LS_ADLSGen2
-- LS_AzureKeyVault
+```text
+python ADF/adf_onprem_sql_ingestion/tools/validate_adf.py
+python -m pytest -q tests/test_adf_definitions.py
+```
 
-Datasets:
-- DS_ETL_Config
-- DS_SQLServer_Source
-- DS_ADLS_Raw
-
-Pipeline:
-- PL_Master_Full_Load (simple full-load option)
-- PL_Master_Ingestion
-
-## Important
-
-The JSON files are deployment templates. Resource IDs, linked-service names,
-integration-runtime names, credentials, and storage account details must be
-adapted to your ADF environment.
-
-Install the Self-hosted Integration Runtime on a Windows server that can
-connect to the on-prem SQL Server.
-
-For production:
-- Prefer Managed Identity for ADLS Gen2 where supported.
-- Use Key Vault for secrets.
-- Restrict configuration-table access.
-- Validate table/column metadata before executing dynamic SQL.
-- Keep watermark updates after successful copy only.
-- Add retry policies and audit/error handling.
-- Consider a stored procedure or metadata validation layer for dynamic source queries.
-
-## Folder layout
-
-raw/
-  sqlserver/
-    customers/
-    products/
-    orders/
-
-## Incremental logic
-
-Each incremental table has a WatermarkColumn, e.g. ModifiedDate.
-
-The pipeline captures MAX(ModifiedDate) before the copy and reads:
-
-ModifiedDate > LastWatermark
-AND ModifiedDate <= CurrentWatermark
-
-After Copy succeeds, LastWatermark is advanced to CurrentWatermark.
-
-This creates a stable upper boundary for the run.
+The validator also checks legacy draft resources and may report their
+placeholders or warnings. These offline checks do not validate Azure schema,
+permissions, network access, actual database objects or copy results.
