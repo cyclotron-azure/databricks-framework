@@ -1,0 +1,155 @@
+{
+  "name": "PL_Master_Full_Load",
+  "properties": {
+    "description": "Metadata-driven FULL load: reads active FULL rows from dbo.ETL_Config and runs PL_Copy_SqlTable_To_ADLS once per table. ConfigID = 0 copies all active FULL tables; ConfigID = N copies only that row (used for single-table tests).",
+    "concurrency": 1,
+    "parameters": {
+      "ConfigID": {
+        "type": "int",
+        "defaultValue": 0
+      }
+    },
+    "folder": {
+      "name": "SqlServerToAdls"
+    },
+    "annotations": [],
+    "activities": [
+      {
+        "name": "Lookup_Config",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.00:10:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "userProperties": [],
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderStoredProcedureName": "[dbo].[usp_ETL_GetActiveTables]",
+            "storedProcedureParameters": {
+              "LoadType": {
+                "type": "String",
+                "value": "FULL"
+              },
+              "ConfigID": {
+                "type": "Int32",
+                "value": {
+                  "value": "@pipeline().parameters.ConfigID",
+                  "type": "Expression"
+                }
+              }
+            },
+            "queryTimeout": "00:05:00",
+            "partitionOption": "None"
+          },
+          "dataset": {
+            "referenceName": "DS_AzureSQL_Metadata",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": false
+        }
+      },
+      {
+        "name": "If_No_Active_Tables",
+        "description": "Fail loudly instead of 'succeeding' with nothing copied (wrong ConfigID, inactive row, or LoadType not FULL).",
+        "type": "IfCondition",
+        "dependsOn": [
+          {
+            "activity": "Lookup_Config",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "userProperties": [],
+        "typeProperties": {
+          "expression": {
+            "value": "@equals(activity('Lookup_Config').output.count, 0)",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "name": "Fail_No_Active_Tables",
+              "type": "Fail",
+              "dependsOn": [],
+              "userProperties": [],
+              "typeProperties": {
+                "message": {
+                  "value": "@concat('No active FULL rows in dbo.ETL_Config for ConfigID = ', string(pipeline().parameters.ConfigID), ' (0 = all).')",
+                  "type": "Expression"
+                },
+                "errorCode": "NO_ACTIVE_TABLES"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "ForEach_Table",
+        "type": "ForEach",
+        "dependsOn": [
+          {
+            "activity": "If_No_Active_Tables",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "userProperties": [],
+        "typeProperties": {
+          "items": {
+            "value": "@activity('Lookup_Config').output.value",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 4,
+          "activities": [
+            {
+              "name": "Execute_Copy_Table",
+              "type": "ExecutePipeline",
+              "dependsOn": [],
+              "userProperties": [],
+              "typeProperties": {
+                "pipeline": {
+                  "referenceName": "PL_Copy_SqlTable_To_ADLS",
+                  "type": "PipelineReference"
+                },
+                "waitOnCompletion": true,
+                "parameters": {
+                  "ConfigID": {
+                    "value": "@item().ConfigID",
+                    "type": "Expression"
+                  },
+                  "SourceSchema": {
+                    "value": "@item().SourceSchema",
+                    "type": "Expression"
+                  },
+                  "SourceTable": {
+                    "value": "@item().SourceTable",
+                    "type": "Expression"
+                  },
+                  "TargetContainer": {
+                    "value": "@item().TargetContainer",
+                    "type": "Expression"
+                  },
+                  "TargetFolder": {
+                    "value": "@item().TargetFolder",
+                    "type": "Expression"
+                  },
+                  "MasterRunId": {
+                    "value": "@pipeline().RunId",
+                    "type": "Expression"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "DS_AzureSQL_Metadata",
+  "properties": {
+    "linkedServiceName": {
+      "referenceName": "LS_AzureSQL_Metadata",
+      "type": "LinkedServiceReference"
+    },
+    "type": "AzureSqlTable",
+    "typeProperties": {
+      "schema": "dbo",
+      "table": "ETL_Config"
+    }
+  }
+}
