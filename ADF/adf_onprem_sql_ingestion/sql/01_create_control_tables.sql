@@ -1,3 +1,7 @@
+-- Run in the METADATA database (the one LS_SQL_Metadata points to).
+-- Safe to re-run: each table is created only if it does not exist yet.
+
+IF OBJECT_ID(N'dbo.ETL_Config', N'U') IS NULL
 CREATE TABLE dbo.ETL_Config
 (
     ConfigID            INT IDENTITY(1,1) PRIMARY KEY,
@@ -12,7 +16,9 @@ CREATE TABLE dbo.ETL_Config
     CreatedDate          DATETIME2(7) NOT NULL DEFAULT SYSUTCDATETIME(),
     ModifiedDate         DATETIME2(7) NULL
 );
+GO
 
+IF OBJECT_ID(N'dbo.ETL_Watermark', N'U') IS NULL
 CREATE TABLE dbo.ETL_Watermark
 (
     ConfigID             INT PRIMARY KEY,
@@ -22,7 +28,9 @@ CREATE TABLE dbo.ETL_Watermark
     LastRunStatus        VARCHAR(30) NULL,
     ModifiedDate         DATETIME2(7) NOT NULL DEFAULT SYSUTCDATETIME()
 );
+GO
 
+IF OBJECT_ID(N'dbo.ETL_Audit', N'U') IS NULL
 CREATE TABLE dbo.ETL_Audit
 (
     AuditID              BIGINT IDENTITY(1,1) PRIMARY KEY,
@@ -38,3 +46,4 @@ CREATE TABLE dbo.ETL_Audit
     Status                 VARCHAR(30),
     ErrorMessage           VARCHAR(MAX)
 );
+GO

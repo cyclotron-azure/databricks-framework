@@ -1,0 +1,9 @@
+{
+  "name": "LS_AzureADLS_FullLoad",
+  "properties": {
+    "type": "AzureBlobFS",
+    "typeProperties": {
+      "url": "https://adlscyclotroninsights.dfs.core.windows.net/"
+    }
+  }
+}

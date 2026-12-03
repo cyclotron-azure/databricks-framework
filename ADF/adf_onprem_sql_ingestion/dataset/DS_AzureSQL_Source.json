@@ -1,0 +1,18 @@
+{
+  "name": "DS_AzureSQL_Source",
+  "properties": {
+    "linkedServiceName": {
+      "referenceName": "LS_AzureSQL_Source",
+      "type": "LinkedServiceReference"
+    },
+    "parameters": {
+      "SchemaName": { "type": "string" },
+      "TableName": { "type": "string" }
+    },
+    "type": "AzureSqlTable",
+    "typeProperties": {
+      "schema": { "value": "@dataset().SchemaName", "type": "Expression" },
+      "table": { "value": "@dataset().TableName", "type": "Expression" }
+    }
+  }
+}
