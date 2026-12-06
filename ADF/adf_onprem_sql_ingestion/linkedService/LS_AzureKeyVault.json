@@ -1,0 +1,12 @@
+{
+  "name": "LS_AzureKeyVault",
+  "type": "Microsoft.DataFactory/factories/linkedservices",
+  "properties": {
+    "description": "Key Vault accessed with the data factory's system-assigned managed identity (needs Get on secrets).",
+    "annotations": [],
+    "type": "AzureKeyVault",
+    "typeProperties": {
+      "baseUrl": "https://kvcyclotroninsights.vault.azure.net/"
+    }
+  }
+}
