@@ -70,10 +70,15 @@ def test_full_load_sql_connections_use_managed_identity_and_default_azure_ir():
         }
 
 
-def test_adls_uses_managed_identity_no_key():
+def test_adls_uses_key_vault_account_key_no_inline_secret():
     ls = json.loads((ADF_ROOT / "linkedService" / "LS_AzureADLS_FullLoad.json").read_text(encoding="utf-8"))
     tp = ls["properties"]["typeProperties"]
-    assert tp == {"url": "https://adlscyclotroninsights.dfs.core.windows.net/"}
+    assert tp["url"] == "https://adlscyclotroninsights.dfs.core.windows.net/"
+    assert tp["accountKey"] == {
+        "type": "AzureKeyVaultSecret",
+        "store": {"referenceName": "LS_AzureKeyVault", "type": "LinkedServiceReference"},
+        "secretName": "adls-account-key",
+    }
 
 
 def test_full_load_uses_azure_datasets_and_audit_connection():
