@@ -55,7 +55,7 @@ def test_full_load_flow_resources_present():
         assert (ADF_ROOT / rel).is_file(), rel
 
 
-def test_full_load_sql_connections_use_managed_identity_and_default_azure_ir():
+def test_full_load_sql_connections_use_key_vault_password_and_default_azure_ir():
     for name in ("LS_AzureSQL_Source", "LS_AzureSQL_Metadata"):
         ls = json.loads((ADF_ROOT / "linkedService" / f"{name}.json").read_text(encoding="utf-8"))
         props = ls["properties"]
@@ -66,7 +66,13 @@ def test_full_load_sql_connections_use_managed_identity_and_default_azure_ir():
             "database": "sql-db-framework",
             "encrypt": "mandatory",
             "trustServerCertificate": False,
-            "authenticationType": "SystemAssignedManagedIdentity",
+            "authenticationType": "SQL",
+            "userName": "insightsadmin",
+            "password": {
+                "type": "AzureKeyVaultSecret",
+                "store": {"referenceName": "LS_AzureKeyVault", "type": "LinkedServiceReference"},
+                "secretName": "azuresql-password",
+            },
         }
 
 
