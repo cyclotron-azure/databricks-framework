@@ -1,0 +1,12 @@
+{
+  "name": "LS_Databricks_Retail",
+  "properties": {
+    "annotations": [],
+    "type": "AzureDatabricks",
+    "typeProperties": {
+      "domain": "https://adb-7405605149990824.4.azuredatabricks.net",
+      "authentication": "MSI",
+      "workspaceResourceId": "/subscriptions/5120eb0d-ef71-49ca-8922-34e613993092/resourceGroups/rg-cyclotron-insights/providers/Microsoft.Databricks/workspaces/dbcyclotroninsights"
+    }
+  }
+}

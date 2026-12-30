@@ -1,5 +1,38 @@
 resources:
   jobs:
+    retail_medallion_parquet_refresh:
+      name: ${bundle.name}-${bundle.target}-retail-medallion-parquet-refresh
+      parameters:
+        - name: customer_path
+          default: ""
+        - name: customer_rows
+          default: ""
+        - name: product_path
+          default: ""
+        - name: product_rows
+          default: ""
+        - name: sales_order_header_path
+          default: ""
+        - name: sales_order_header_rows
+          default: ""
+        - name: sales_order_detail_path
+          default: ""
+        - name: sales_order_detail_rows
+          default: ""
+      tasks:
+        - task_key: refresh_medallion_parquet
+          notebook_task:
+            notebook_path: ../Notebooks/nb_medallion_contosoretail_parquet.sql
+            warehouse_id: ${var.warehouse_id}
+
+    retail_medallion_refresh:
+      name: ${bundle.name}-${bundle.target}-retail-medallion-refresh
+      tasks:
+        - task_key: refresh_medallion
+          notebook_task:
+            notebook_path: ../Notebooks/nb_medallion_contosoretail.sql
+            warehouse_id: ${var.warehouse_id}
+
     unit_test_framework_job:
       name: ${bundle.name}-${bundle.target}-job
       tasks:

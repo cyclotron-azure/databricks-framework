@@ -130,6 +130,91 @@ def test_copy_run_path_is_unique_and_audit_keeps_correlation():
     assert activities["Fail_Copy"]["dependsOn"][0]["activity"] == "Log_Failure"
 
 
+def test_retail_orchestration_waits_for_each_success():
+    pipeline = json.loads((ADF_ROOT / "pipeline" / "PL_Retail_End_To_End.json").read_text(encoding="utf-8"))
+    activities = _child_acts(pipeline)
+    copy = activities["Copy_Sql_To_Adls"]
+    job = activities["Refresh_Databricks_Retail"]
+    refresh = activities["Refresh_Sql_Platinum"]
+    assert copy["typeProperties"]["pipeline"]["referenceName"] == "PL_Master_Full_Load"
+    assert copy["typeProperties"]["waitOnCompletion"] is True
+    assert copy["typeProperties"]["parameters"]["ConfigID"]["value"] == "@pipeline().parameters.ConfigID"
+    assert job["type"] == "DatabricksJob"
+    assert job["dependsOn"] == [{"activity": "Copy_Sql_To_Adls", "dependencyConditions": ["Succeeded"]}]
+    assert job["typeProperties"]["jobID"]["value"] == "@pipeline().parameters.DatabricksJobId"
+    assert refresh["dependsOn"] == [
+        {"activity": "Refresh_Databricks_Retail", "dependencyConditions": ["Succeeded"]}
+    ]
+    assert refresh["typeProperties"]["storedProcedureName"] == "[dbo].[usp_ETL_RefreshSqlPlatinum]"
+
+
+def test_parquet_retail_passes_audited_paths_from_the_copy_master_run():
+    pipeline = json.loads((ADF_ROOT / "pipeline" / "PL_Retail_Parquet_End_To_End.json").read_text(encoding="utf-8"))
+    activities = _child_acts(pipeline)
+    copy = activities["Copy_Sql_To_Adls"]
+    lookup = activities["Lookup_Retail_Parquet_Paths"]
+    job = activities["Refresh_Databricks_Retail_Parquet"]
+    refresh = activities["Refresh_Sql_Platinum"]
+    assert copy["typeProperties"]["pipeline"]["referenceName"] == "PL_Master_Full_Load"
+    assert copy["typeProperties"]["waitOnCompletion"] is True
+    assert copy["typeProperties"]["parameters"]["ConfigID"] == 0
+    assert lookup["dependsOn"] == [{"activity": "Copy_Sql_To_Adls", "dependencyConditions": ["Succeeded"]}]
+    source = lookup["typeProperties"]["source"]
+    assert source["sqlReaderStoredProcedureName"] == "[dbo].[usp_ETL_GetRetailParquetPaths]"
+    assert source["storedProcedureParameters"]["MasterRunID"]["value"]["value"] == (
+        "@activity('Copy_Sql_To_Adls').output.pipelineRunId"
+    )
+    storage = json.loads((ADF_ROOT / "linkedService" / "LS_AzureADLS_FullLoad.json").read_text(encoding="utf-8"))
+    account = source["storedProcedureParameters"]["StorageAccount"]["value"]
+    assert storage["properties"]["typeProperties"]["url"] == f"https://{account}.dfs.core.windows.net/"
+    assert lookup["typeProperties"]["firstRowOnly"] is True
+    assert job["dependsOn"] == [{"activity": "Lookup_Retail_Parquet_Paths", "dependencyConditions": ["Succeeded"]}]
+    params = job["typeProperties"]["jobParameters"]
+    for prefix, column in (
+        ("customer", "Customer"),
+        ("product", "Product"),
+        ("sales_order_header", "SalesOrderHeader"),
+        ("sales_order_detail", "SalesOrderDetail"),
+    ):
+        assert params[f"{prefix}_path"]["value"] == (
+            f"@activity('Lookup_Retail_Parquet_Paths').output.firstRow.{column}Path"
+        )
+        assert params[f"{prefix}_rows"]["value"] == (
+            f"@string(activity('Lookup_Retail_Parquet_Paths').output.firstRow.{column}Rows)"
+        )
+    assert refresh["dependsOn"] == [
+        {"activity": "Refresh_Databricks_Retail_Parquet", "dependencyConditions": ["Succeeded"]}
+    ]
+
+
+def test_parquet_notebook_checks_each_file_before_replacing_bronze():
+    root = ADF_ROOT.parents[1]
+    new = (root / "Notebooks" / "nb_medallion_contosoretail_parquet.sql").read_text(encoding="utf-8")
+    legacy = (root / "Notebooks" / "nb_medallion_contosoretail.sql").read_text(encoding="utf-8")
+    first_write = new.index("CREATE OR REPLACE TABLE")
+    validation = new[:first_write]
+    assert "contosoretail_src" not in new
+    for prefix in ("customer", "product", "sales_order_header", "sales_order_detail"):
+        assert f"read_files(:{prefix}_path" in validation
+        assert f"try_cast(:{prefix}_rows AS BIGINT)" in validation
+        assert new.count(f"read_files(:{prefix}_path") == 2
+    assert validation.count("assert_true(") == 4
+    # Keep the existing Silver, Gold, and Platinum transformations unchanged.
+    assert new[new.index("CREATE OR REPLACE TABLE dbcyclotroninsights.silver.customer"):] == (
+        legacy[legacy.index("CREATE OR REPLACE TABLE dbcyclotroninsights.silver.customer"):]
+        .replace("-- MAGIC %md ## Verify\n\n-- COMMAND ----------\n", "")
+    )
+
+
+def test_validator_accepts_transaction_without_hiding_unclosed_block(tmp_path):
+    root = _copy(tmp_path)
+    sql = root / "sql" / "transaction_check.sql"
+    sql.write_text("BEGIN\nBEGIN TRANSACTION;\nCOMMIT TRANSACTION;\nEND;\n", encoding="utf-8")
+    assert not any("transaction_check.sql" in e for e in validate_adf.validate(root).errors)
+    sql.write_text("BEGIN\nBEGIN TRANSACTION;\nCOMMIT TRANSACTION;\n", encoding="utf-8")
+    assert any("transaction_check.sql" in e and "BEGIN/END" in e for e in validate_adf.validate(root).errors)
+
+
 BREAKAGES = {
     "unknown dataset reference": (
         "pipeline/PL_Copy_SqlTable_To_ADLS.json",

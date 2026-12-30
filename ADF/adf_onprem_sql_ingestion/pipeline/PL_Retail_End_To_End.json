@@ -1,0 +1,77 @@
+{
+  "name": "PL_Retail_End_To_End",
+  "properties": {
+    "description": "Opt-in orchestration: copy approved SQL configurations, run the existing Federation-based retail job, then refresh SQL Platinum.",
+    "concurrency": 1,
+    "parameters": {
+      "ConfigID": {
+        "type": "int"
+      },
+      "DatabricksJobId": {
+        "type": "string"
+      }
+    },
+    "folder": {
+      "name": "SqlServerToAdls"
+    },
+    "annotations": [],
+    "activities": [
+      {
+        "name": "Copy_Sql_To_Adls",
+        "type": "ExecutePipeline",
+        "dependsOn": [],
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Master_Full_Load",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true,
+          "parameters": {
+            "ConfigID": {
+              "value": "@pipeline().parameters.ConfigID",
+              "type": "Expression"
+            }
+          }
+        }
+      },
+      {
+        "name": "Refresh_Databricks_Retail",
+        "type": "DatabricksJob",
+        "dependsOn": [
+          {
+            "activity": "Copy_Sql_To_Adls",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "linkedServiceName": {
+          "referenceName": "LS_Databricks_Retail",
+          "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "jobID": {
+            "value": "@pipeline().parameters.DatabricksJobId",
+            "type": "Expression"
+          }
+        }
+      },
+      {
+        "name": "Refresh_Sql_Platinum",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "Refresh_Databricks_Retail",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "linkedServiceName": {
+          "referenceName": "LS_AzureSQL_Metadata",
+          "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "[dbo].[usp_ETL_RefreshSqlPlatinum]",
+          "storedProcedureParameters": {}
+        }
+      }
+    ]
+  }
+}

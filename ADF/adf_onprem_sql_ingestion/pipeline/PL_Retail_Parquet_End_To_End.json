@@ -1,0 +1,116 @@
+{
+  "name": "PL_Retail_Parquet_End_To_End",
+  "properties": {
+    "description": "Opt-in: copy active FULL configurations, validate the four retail audit records from the child master run, refresh Databricks from those Parquet files, then refresh SQL Platinum.",
+    "concurrency": 1,
+    "parameters": {
+      "DatabricksJobId": {
+        "type": "string"
+      }
+    },
+    "folder": {
+      "name": "SqlServerToAdls"
+    },
+    "activities": [
+      {
+        "name": "Copy_Sql_To_Adls",
+        "type": "ExecutePipeline",
+        "dependsOn": [],
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Master_Full_Load",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true,
+          "parameters": {
+            "ConfigID": 0
+          }
+        }
+      },
+      {
+        "name": "Lookup_Retail_Parquet_Paths",
+        "type": "Lookup",
+        "dependsOn": [
+          {
+            "activity": "Copy_Sql_To_Adls",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderStoredProcedureName": "[dbo].[usp_ETL_GetRetailParquetPaths]",
+            "storedProcedureParameters": {
+              "MasterRunID": {
+                "type": "String",
+                "value": {
+                  "value": "@activity('Copy_Sql_To_Adls').output.pipelineRunId",
+                  "type": "Expression"
+                }
+              },
+              "StorageAccount": {
+                "type": "String",
+                "value": "adlscyclotroninsights"
+              }
+            },
+            "queryTimeout": "00:05:00",
+            "partitionOption": "None"
+          },
+          "dataset": {
+            "referenceName": "DS_AzureSQL_Metadata",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": true
+        }
+      },
+      {
+        "name": "Refresh_Databricks_Retail_Parquet",
+        "type": "DatabricksJob",
+        "dependsOn": [
+          {
+            "activity": "Lookup_Retail_Parquet_Paths",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "linkedServiceName": {
+          "referenceName": "LS_Databricks_Retail",
+          "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "jobID": {
+            "value": "@pipeline().parameters.DatabricksJobId",
+            "type": "Expression"
+          },
+          "jobParameters": {
+            "customer_path": { "value": "@activity('Lookup_Retail_Parquet_Paths').output.firstRow.CustomerPath", "type": "Expression" },
+            "customer_rows": { "value": "@string(activity('Lookup_Retail_Parquet_Paths').output.firstRow.CustomerRows)", "type": "Expression" },
+            "product_path": { "value": "@activity('Lookup_Retail_Parquet_Paths').output.firstRow.ProductPath", "type": "Expression" },
+            "product_rows": { "value": "@string(activity('Lookup_Retail_Parquet_Paths').output.firstRow.ProductRows)", "type": "Expression" },
+            "sales_order_header_path": { "value": "@activity('Lookup_Retail_Parquet_Paths').output.firstRow.SalesOrderHeaderPath", "type": "Expression" },
+            "sales_order_header_rows": { "value": "@string(activity('Lookup_Retail_Parquet_Paths').output.firstRow.SalesOrderHeaderRows)", "type": "Expression" },
+            "sales_order_detail_path": { "value": "@activity('Lookup_Retail_Parquet_Paths').output.firstRow.SalesOrderDetailPath", "type": "Expression" },
+            "sales_order_detail_rows": { "value": "@string(activity('Lookup_Retail_Parquet_Paths').output.firstRow.SalesOrderDetailRows)", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Refresh_Sql_Platinum",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "Refresh_Databricks_Retail_Parquet",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "linkedServiceName": {
+          "referenceName": "LS_AzureSQL_Metadata",
+          "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "[dbo].[usp_ETL_RefreshSqlPlatinum]",
+          "storedProcedureParameters": {}
+        }
+      }
+    ]
+  }
+}

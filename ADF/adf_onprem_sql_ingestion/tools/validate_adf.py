@@ -359,7 +359,8 @@ def check_sql(root: Path, res: Result) -> None:
                 res.err(f"sql/{f.name}", f"GRANT on undefined procedure {m.group(1)}")
         if text.count("(") != text.count(")"):
             res.err(f"sql/{f.name}", "unbalanced parentheses")
-        if len(re.findall(r"\bBEGIN\b", text, re.I)) != len(re.findall(r"\bEND\b", text, re.I)):
+        block_text = re.sub(r"\bBEGIN\s+TRAN(?:SACTION)?\b", "", text, flags=re.I)
+        if len(re.findall(r"\bBEGIN\b", block_text, re.I)) != len(re.findall(r"\bEND\b", block_text, re.I)):
             res.err(f"sql/{f.name}", "BEGIN/END count mismatch")
 
 
