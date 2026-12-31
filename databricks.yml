@@ -11,6 +11,11 @@ artifacts:
     path: .
 
 variables:
+  databricks_host:
+    description: Databricks workspace URL
+  service_principal_name:
+    description: Service principal application ID for stage and prod
+    default: ""
   catalog:
     description: Unity Catalog catalog
     default: main

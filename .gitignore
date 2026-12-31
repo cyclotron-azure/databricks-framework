@@ -8,3 +8,6 @@ dist/
 build/
 *.egg-info/
 .databricks/
+.env
+.env.*
+!.env.example
