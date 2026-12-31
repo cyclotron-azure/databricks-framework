@@ -48,7 +48,7 @@
           "type": "LinkedServiceReference"
         },
         "typeProperties": {
-          "jobID": {
+          "jobId": {
             "value": "@pipeline().parameters.DatabricksJobId",
             "type": "Expression"
           }

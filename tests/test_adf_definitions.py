@@ -141,7 +141,7 @@ def test_retail_orchestration_waits_for_each_success():
     assert copy["typeProperties"]["parameters"]["ConfigID"]["value"] == "@pipeline().parameters.ConfigID"
     assert job["type"] == "DatabricksJob"
     assert job["dependsOn"] == [{"activity": "Copy_Sql_To_Adls", "dependencyConditions": ["Succeeded"]}]
-    assert job["typeProperties"]["jobID"]["value"] == "@pipeline().parameters.DatabricksJobId"
+    assert job["typeProperties"]["jobId"]["value"] == "@pipeline().parameters.DatabricksJobId"
     assert refresh["dependsOn"] == [
         {"activity": "Refresh_Databricks_Retail", "dependencyConditions": ["Succeeded"]}
     ]
